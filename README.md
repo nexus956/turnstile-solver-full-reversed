@@ -58,7 +58,7 @@ Measured, single machine (12 cores / 7GB), one IP:
 
 | Metric | Value |
 |---|---|
-| One on-demand solve | 4.6–6s (idle), ~9–13s under full load |
+| One on-demand solve | 4.0–5.5s (idle), ~9–13s under full load |
 | Throughput, 14 concurrent | ~70 tokens/min |
 | Batch of 50 | 49/50 in 43s (1 transient, retry-class) |
 | RAM per solve | ~205MB |
@@ -66,6 +66,25 @@ Measured, single machine (12 cores / 7GB), one IP:
 
 For comparison: commercial solving services run browser farms at 15–30s per
 Turnstile token at ~$2–3 per thousand.
+
+### Where the time goes
+
+Set `CFSOLVE_PROFILE=1` on the solver binary for per-phase timings. A typical
+idle solve (~2.5s CPU, one IP):
+
+| Phase | Cost |
+|---|---|
+| Deobfuscation (`oxc` passes on ~630KB) | 0.45–0.65s |
+| Stage-2 disassembly (walk + string folds) | ~1.8s |
+| ↳ instruction walk (84k instructions) | ~1.0s |
+| ↳ encoded-string fold (dataflow + decoders) | ~0.5s |
+| Probe discovery, recognition, envelope | ~0.2s |
+| Network (two to three POST round trips, 2MB stage-2 read) | 0.6–1.2s |
+
+The walk and the folds dominate: they run the challenge's own handler
+JavaScript through the in-Rust VM. That is the price of solving without a
+browser — the alternative is a native handler fast-path recognized per build.
+
 
 ## How it works
 
@@ -120,6 +139,7 @@ pull and rebuild when solves start failing with a challenge-build error.
 | `PORT` | 6767 | listen port |
 | `BIND` | 127.0.0.1 | set `0.0.0.0` to expose (no auth layer — keep it local or firewall it) |
 | `MAX_ACTIVE` | 16 | concurrent solve cap; ~205MB each, so size to free RAM |
+| `CFSOLVE_PROFILE` | unset | solver binary only: set to print per-phase timings to stderr |
 
 `--proxy` per request takes `http://`, `https://`, `socks5://`, `socks5h://`
 with credentials in the URL.
