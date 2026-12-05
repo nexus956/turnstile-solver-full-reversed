@@ -22,8 +22,8 @@ Solves both shapes of Turnstile:
 ## Quick start
 
 ```bash
-git clone https://github.com/nexus956/turnstile-solve-full-reversed
-cd turnstile-solve-full-reversed
+git clone https://github.com/nexus956/turnstile-solver-full-reversed
+cd turnstile-solver-full-reversed
 python3 api.py        # zero dependencies, stdlib only
 ```
 
