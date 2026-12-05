@@ -127,7 +127,7 @@ with credentials in the URL.
 ## Repository layout
 
 ```
-turnstile-solve-full-reversed/
+turnstile-solver-full-reversed/
 ├── api.py              HTTP API — stdlib Python, zero deps
 ├── README.md
 └── solver/
