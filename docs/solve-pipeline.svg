@@ -3,7 +3,7 @@
   <rect x="8" y="8" width="924" height="454" rx="14" fill="#f6f8fa" stroke="#d0d7de" stroke-width="1.5"/>
 
   <!-- title -->
-  <text x="36" y="50" font-size="20" font-weight="700" fill="#1f2328">turnstile-solve-full-reversed</text>
+  <text x="36" y="50" font-size="20" font-weight="700" fill="#1f2328">turnstile-solver-full-reversed</text>
   <text x="36" y="74" font-size="13.5" fill="#57606a">Cloudflare Turnstile, fully reversed — a token without a browser. Two to three POST round trips, ~5s.</text>
 
   <defs>

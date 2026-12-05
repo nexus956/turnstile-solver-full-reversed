@@ -1,4 +1,4 @@
-# turnstile-solve-full-reversed
+# turnstile-solver-full-reversed
 
 Cloudflare Turnstile, fully reversed — tokens without a browser, without a
 solving service, and without a headless Chrome farm. Pure HTTP + a Rust
