@@ -156,9 +156,3 @@ turnstile-solver-full-reversed/
     └── source/         full Rust source of the solver + patched vendor deps
 ```
 
-## Credits & license
-
-The solver core is a build of [cfsolve](https://github.com/chris124567/cfsolve)
-(MIT, © its authors) — this repository packages it as a deployable token API.
-Everything in `solver/source/` including `vendor/` keeps its upstream
-licenses; the API wrapper is MIT.
