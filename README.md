@@ -5,15 +5,20 @@ solving service, and without a headless Chrome farm. Pure HTTP + a Rust
 interpreter that runs the challenge itself. ~5 seconds per token, zero cost
 per solve.
 
+![how a token is minted](docs/solve-pipeline.svg)
+
 Solves both shapes of Turnstile:
 
 - **Widgets** — returns the `cf-turnstile` token (POST it with the login form)
 - **Challenge pages** — returns the `cf_clearance` cookie
 
-```
-POST /solve  ──►  fetch challenge ──► deobfuscate ──► run program ──► token
-                     ~640KB JS         oxc unwind       VM, ~2MB        ~5s
-```
+| | |
+|---|---|
+| One solve, idle | 4.6–6s |
+| Throughput, 14 concurrent | ~70 tokens/min, one IP |
+| Warm-pool take | <1ms |
+| Cost per token | $0 |
+| Footprint | one 24MB binary + stdlib Python |
 
 ## Quick start
 
@@ -80,7 +85,8 @@ Turnstile token at ~$2–3 per thousand.
 ## How it works
 
 The challenge is a Cloudflare-served JavaScript program whose job is to prove
-"real browser". This tool reverses each layer instead of running one:
+"real browser". This tool reverses each layer instead of running one — the
+figure above is the whole pipeline:
 
 1. **TLS impersonation** — the HTTP client (patched `wreq` over BoringSSL)
    presents Safari's exact ClientHello, HTTP/2 frames, and headers.
