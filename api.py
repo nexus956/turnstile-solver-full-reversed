@@ -21,7 +21,6 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -37,21 +36,9 @@ MAX_ACTIVE = int(os.environ.get("MAX_ACTIVE", 16))
 SOLVE_TIMEOUT = 120
 MAX_BATCH = 32
 
-# Warm pool: set POOL_URL + POOL_SITEKEY (same values your clients will send)
-# and requests that match pop a prewarmed token in ~0ms. POOL_DEPTH is the
-# standing inventory; tokens older than POOL_TTL seconds are dropped.
-POOL_URL = os.environ.get("POOL_URL", "")
-POOL_SITEKEY = os.environ.get("POOL_SITEKEY", "")
-POOL_DEPTH = int(os.environ.get("POOL_DEPTH", "8"))
-POOL_TTL = int(os.environ.get("POOL_TTL", "240"))
-POOL_PROXY = os.environ.get("POOL_PROXY", "")
-
 _active = 0
 _active_lock = threading.Lock()
-_pool = ThreadPoolExecutor(max_workers=MAX_ACTIVE)
-_pool_q: deque[tuple[float, str]] = deque()
-_pool_lock = threading.Lock()
-_refill_inflight = 0
+_executor = ThreadPoolExecutor(max_workers=MAX_ACTIVE)
 
 
 def _solve(url: str, sitekey: str, proxy: str = "", action: str = "",
@@ -113,52 +100,6 @@ def _solve(url: str, sitekey: str, proxy: str = "", action: str = "",
             _active -= 1
 
 
-def _pop_pooled(url: str, sitekey: str) -> dict | None:
-    """Instant path: return a prewarmed token if the request matches the
-    pool config and one is fresh enough. Oldest token first."""
-    if not POOL_URL or url != POOL_URL or sitekey != POOL_SITEKEY:
-        return None
-    now = time.time()
-    with _pool_lock:
-        while _pool_q and now - _pool_q[0][0] > POOL_TTL:
-            _pool_q.popleft()          # expired before anyone took it
-        if _pool_q:
-            ts, tok = _pool_q.popleft()
-            return {"success": True, "token": tok,
-                    "time": round(now - ts, 2), "pooled": True}
-    return None
-
-
-def _refill_one():
-    global _refill_inflight
-    try:
-        r = _solve(POOL_URL, POOL_SITEKEY, POOL_PROXY)
-        if r.get("success"):
-            with _pool_lock:
-                _pool_q.append((time.time(), r["token"]))
-    finally:
-        with _pool_lock:
-            _refill_inflight -= 1
-
-
-def _refill_loop():
-    """Keeps the warm pool at POOL_DEPTH. Refills never starve request
-    capacity: they only run while 2 solve slots stay free."""
-    global _refill_inflight
-    while True:
-        time.sleep(0.5)
-        if not POOL_URL:
-            continue
-        with _active_lock:
-            active = _active
-        with _pool_lock:
-            have = len(_pool_q) + _refill_inflight
-        if have < POOL_DEPTH and active < MAX_ACTIVE - 2:
-            with _pool_lock:
-                _refill_inflight += 1
-            threading.Thread(target=_refill_one, daemon=True).start()
-
-
 class H(BaseHTTPRequestHandler):
     def _send(self, code: int, body: dict):
         raw = json.dumps(body).encode()
@@ -176,10 +117,6 @@ class H(BaseHTTPRequestHandler):
             if not url or not sitekey:
                 self._send(400, {"success": False, "err": "url and sitekey are required"})
                 return
-            hit = _pop_pooled(url, sitekey)
-            if hit:
-                self._send(200, hit)
-                return
             r = _solve(url, sitekey,
                        proxy=q.get("proxy", ""),
                        action=q.get("action", ""),
@@ -189,11 +126,7 @@ class H(BaseHTTPRequestHandler):
         elif u.path == "/health":
             with _active_lock:
                 active = _active
-            with _pool_lock:
-                depth = len(_pool_q)
-            self._send(200, {"ok": True, "active": active, "maxActive": MAX_ACTIVE,
-                             "poolDepth": depth if POOL_URL else 0,
-                             "poolTarget": POOL_DEPTH if POOL_URL else 0})
+            self._send(200, {"ok": True, "active": active, "maxActive": MAX_ACTIVE})
         else:
             self._send(404, {"ok": False, "err": "not found"})
 
@@ -218,7 +151,7 @@ class H(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 n_req = 1
             t0 = time.time()
-            futs = [_pool.submit(_solve, url, sitekey, proxy) for _ in range(n_req)]
+            futs = [_executor.submit(_solve, url, sitekey, proxy) for _ in range(n_req)]
             results = [f.result() for f in futs]
             ok = [r["token"] for r in results if r.get("success")]
             self._send(200, {"success": bool(ok), "tokens": ok, "count": len(ok),
@@ -238,9 +171,6 @@ def main():
         raise SystemExit(1)
     print(f"turnstile solver API (browserless): http://{BIND}:{PORT}", flush=True)
     print("  GET /solve?url=...&sitekey=...  |  GET /health  |  POST /token, /tokens", flush=True)
-    if POOL_URL:
-        threading.Thread(target=_refill_loop, daemon=True).start()
-        print(f"  warm pool: depth={POOL_DEPTH} ttl={POOL_TTL}s for {POOL_URL}", flush=True)
     ThreadingHTTPServer((BIND, PORT), H).serve_forever()
 
 

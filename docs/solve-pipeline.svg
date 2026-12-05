@@ -66,11 +66,7 @@
   <line x1="150" y1="340" x2="150" y2="282" stroke="#8250df" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#arp)"/>
   <text x="162" y="315" font-size="11" fill="#8250df">answers</text>
 
-  <rect x="700" y="340" width="200" height="58" rx="9" fill="#ffffff" stroke="#d0d7de" stroke-width="1.6" stroke-dasharray="6 4"/>
-  <text x="800" y="364" font-size="13" font-weight="600" fill="#1f2328" text-anchor="middle">optional warm pool</text>
-  <text x="800" y="383" font-size="11.5" fill="#57606a" text-anchor="middle">pre-solve idle · take &lt; 1ms</text>
-
   <!-- footer strip -->
   <line x1="36" y1="420" x2="904" y2="420" stroke="#d0d7de" stroke-width="1"/>
-  <text x="470" y="443" font-size="12" fill="#57606a" text-anchor="middle">no browser · no JS engine · no display      ~205MB RAM per solve      ~70 tokens/min at concurrency      hostname-bound</text>
+  <text x="470" y="443" font-size="12" fill="#57606a" text-anchor="middle">no browser · no JS engine · no display      ~205MB RAM per solve      ~70 tokens/min at concurrency      every call solved fresh at request time</text>
 </svg>

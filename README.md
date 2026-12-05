@@ -16,7 +16,6 @@ Solves both shapes of Turnstile:
 |---|---|
 | One solve, idle | 4.6–6s |
 | Throughput, 14 concurrent | ~70 tokens/min, one IP |
-| Warm-pool take | <1ms |
 | Cost per token | $0 |
 | Footprint | one 24MB binary + stdlib Python |
 
@@ -44,27 +43,14 @@ and are bound to the page's hostname.
 | `GET /solve` | `url`, `sitekey` (required); `action`, `cdata`, `proxy`, `timeout` (optional) | `{"success", "token", "time"}` |
 | `POST /token` | JSON body: `url`, `sitekey`, `proxy` | single token |
 | `POST /tokens` | JSON body: `url`, `sitekey`, `n` (≤32), `proxy` | batch, parallel |
-| `GET /health` | — | active solves, capacity, pool depth |
+| `GET /health` | — | active solves, capacity |
 
 Busy (all solve slots taken) → `429 {"success": false, "err": "server busy", "retry": true}`.
 Failures return the solver's real error line (stale profile, WAF block, rotated
 challenge build — each maps to a distinct message).
 
-### Warm pool (optional)
-
-On-demand solves cost ~5s. Start the server with `POOL_URL` + `POOL_SITEKEY`
-and it pre-solves in the background; matching `/solve` calls pop a token in
-under a millisecond:
-
-```bash
-POOL_URL='https://example.com/login' \
-POOL_SITEKEY='0x4AAAAAAA...' \
-POOL_DEPTH=8 POOL_TTL=240 python3 api.py
-```
-
-`POOL_TTL` (240s default) drops tokens before they expire so nothing stale is
-ever handed out. Omit the vars for pure on-demand mode — every call solved
-fresh at request time.
+Every call solves fresh at request time — nothing is pre-solved, nothing
+stockpiled. The response token was minted for your call.
 
 ## Numbers
 
@@ -76,7 +62,6 @@ Measured, single machine (12 cores / 7GB), one IP:
 | Throughput, 14 concurrent | ~70 tokens/min |
 | Batch of 50 | 49/50 in 43s (1 transient, retry-class) |
 | RAM per solve | ~205MB |
-| Warm-pool take | <1ms |
 | Cost per token | $0 |
 
 For comparison: commercial solving services run browser farms at 15–30s per
@@ -135,10 +120,6 @@ pull and rebuild when solves start failing with a challenge-build error.
 | `PORT` | 6767 | listen port |
 | `BIND` | 127.0.0.1 | set `0.0.0.0` to expose (no auth layer — keep it local or firewall it) |
 | `MAX_ACTIVE` | 16 | concurrent solve cap; ~205MB each, so size to free RAM |
-| `POOL_URL` / `POOL_SITEKEY` | empty | enable the warm pool for this target |
-| `POOL_DEPTH` | 8 | standing inventory |
-| `POOL_TTL` | 240 | token age limit in the pool |
-| `POOL_PROXY` | empty | proxy for refill solves |
 
 `--proxy` per request takes `http://`, `https://`, `socks5://`, `socks5h://`
 with credentials in the URL.
