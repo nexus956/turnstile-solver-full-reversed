@@ -1,0 +1,10 @@
+# Rust build artifacts
+solver/source/target/
+# Python
+__pycache__/
+*.pyc
+# Warm pool scratch
+pool/
+# Local junk
+*.log
+.cache/
