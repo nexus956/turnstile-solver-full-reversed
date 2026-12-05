@@ -70,14 +70,17 @@ def _solve(url: str, sitekey: str, proxy: str = "", action: str = "",
                 last = [t0]
 
                 def follow(pipe):
-                    for line in pipe:
-                        now = time.time()
-                        if line.strip():
-                            text = line.strip()
-                            print(f"[{log_id}] +{now - last[0]:5.2f}s  {text[:110]}", flush=True)
-                            tail.append(text)
-                            del tail[:-8]
-                        last[0] = now
+                    try:
+                        for line in pipe:
+                            now = time.time()
+                            if line.strip():
+                                text = line.strip()
+                                print(f"[{log_id}] +{now - last[0]:5.2f}s  {text[:200]}", flush=True)
+                                tail.append(text)
+                                del tail[:-12]
+                            last[0] = now
+                    except ValueError:
+                        pass  # communicate() closed the pipe; the process already exited
                 reader = threading.Thread(target=follow, args=(proc.stderr,), daemon=True)
                 reader.start()
                 out, _ = proc.communicate(timeout=timeout or SOLVE_TIMEOUT)
@@ -90,11 +93,14 @@ def _solve(url: str, sitekey: str, proxy: str = "", action: str = "",
             if line.startswith("1."):
                 print(f"[{log_id}] done in {time.time() - t0:.2f}s", flush=True)
                 return {"success": True, "token": line, "time": round(time.time() - t0, 2)}
-        # Solver prints errors to stderr; stdout holds only the token. The
-        # stderr tail carries the real reason (stale profile, WAF block, ...).
-        err = (tail[-1] if tail else (out or "no output").strip().splitlines()[-1])
+        # Solver prints errors to stderr; stdout holds only the token. Prefer the
+        # top-level "Error:" line — anyhow chains end in a bare cause, which
+        # alone says less than the failure it explains.
+        errors = [line for line in tail if line.startswith("Error:")]
+        err = errors[-1] if errors else (
+            tail[-1] if tail else (out or "no output").strip().splitlines()[-1])
         print(f"[{log_id}] FAILED in {time.time() - t0:.2f}s", flush=True)
-        return {"success": False, "err": err[-200:]}
+        return {"success": False, "err": err[:200]}
     finally:
         with _active_lock:
             _active -= 1
