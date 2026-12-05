@@ -146,6 +146,7 @@ pub(crate) async fn prepare(session: &WidgetSession<'_>, solve: &Solve) -> Resul
     );
     payload::append_send_time_at(&mut plaintext, &merged.state, &options, schedule.send_at);
     let geometry = window_geometry(plan, replay.as_ref(), &plaintext);
+    crate::profiling::report("probes");
     Ok(ProbeSubmission {
         payload: Submission {
             plaintext,

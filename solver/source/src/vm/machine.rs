@@ -98,6 +98,12 @@ impl<'definition> Machine<'definition> {
         self.session.entry
     }
 
+    /// Whether the opcode decoder was recognized and runs natively.
+    #[must_use]
+    pub fn has_native_dispatch(&self) -> bool {
+        self.native_dispatch.is_some()
+    }
+
     pub fn instruction(&self, program: &[u8], pc: u32, key: u8) -> Result<Instruction, Failure> {
         self.decode(&self.load(program), pc, key, &[])
     }

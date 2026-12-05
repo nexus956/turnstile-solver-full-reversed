@@ -12,7 +12,7 @@ use std::rc::Rc;
 use oxc::syntax::operator::BinaryOperator;
 
 use super::output::{Constant, Effect, Listing, Path, Term};
-use super::{dataflow, disassemble};
+use super::dataflow;
 
 /// Constant registers on entry to an instruction, shared as the dataflow copies them per path.
 type Registers = BTreeMap<u8, Rc<Constant>>;
@@ -27,14 +27,18 @@ pub(super) fn fold(listing: &mut Listing) {
     let incoming = forward(listing, functions.chain(hidden));
     // A catch path must not erase facts already recovered on the normal path.
     // Fold its exclusive instructions separately with unknown entry registers.
-    let exceptional = forward(listing, disassemble::exception_entries(listing));
+    let exceptional = forward(listing, listing.exception_entries().iter().copied());
+    let mut folded = 0;
     for (pc, instruction) in &mut listing.instructions {
         let Some(entry) = incoming.get(pc).or_else(|| exceptional.get(pc)) else {
             continue;
         };
         for path in &mut instruction.paths {
-            rewrite(path, entry.clone());
+            folded += rewrite(path, entry.clone());
         }
+    }
+    if std::env::var_os("CFSOLVE_PROFILE").is_some() {
+        eprintln!("packed names: {folded} rewrites");
     }
 }
 
@@ -51,11 +55,13 @@ fn forward(listing: &Listing, entries: impl IntoIterator<Item = u32>) -> BTreeMa
     incoming
 }
 
-/// Rewrites folded string-method results in `path` to constants.
-fn rewrite(path: &mut Path, mut known: Registers) {
+/// Rewrites folded string-method results in `path` to constants. Returns how many terms it
+/// replaced.
+fn rewrite(path: &mut Path, mut known: Registers) -> usize {
     let mut temporaries = Temporaries::new();
     // Temporaries holding a folded call.
     let mut folded_temporaries = HashSet::new();
+    let mut rewrites = 0;
     for effect in &mut path.effects {
         let folded = match &*effect {
             // Only `charCodeAt` and `slice` calls fold.
@@ -77,8 +83,10 @@ fn rewrite(path: &mut Path, mut known: Registers) {
         }
         if let (Some(constant), Effect::Let(_, term) | Effect::Set(_, term)) = (folded, effect) {
             *term = Term::Const(Rc::unwrap_or_clone(constant));
+            rewrites += 1;
         }
     }
+    rewrites
 }
 
 /// Records the constant an effect writes, if any. As in the other listing folds, calls leave the

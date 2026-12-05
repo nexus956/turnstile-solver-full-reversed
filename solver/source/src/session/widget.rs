@@ -194,7 +194,10 @@ async fn start_widget<'caller>(
         .referrer_policy
         .referrer(&embedding_page.page.url, &iframe_url);
     let fetched = initial::fetch(client, sink, iframe_url, referrer).await?;
+    let started = crate::profiling::start();
     let prepared = PreparedSession::try_new(&fetched.source, &fetched.iframe.url)?;
+    crate::profiling::record(started, || "prepared session".to_owned());
+    let started = crate::profiling::start();
     let (program, merged) = initial::merge(
         sink,
         &fetched,
@@ -203,6 +206,7 @@ async fn start_widget<'caller>(
         prepared,
         client.engine(),
     )?;
+    crate::profiling::record(started, || "merge + payload".to_owned());
     save_encoder(sink, &program)?;
     let encoder = program.session_encoder()?;
     let body = encoder.encode(&merged.first);

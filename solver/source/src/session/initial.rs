@@ -293,7 +293,9 @@ pub(super) async fn fetch(
     ));
     let (text, cases) = deobfuscate(sink, javascript.clone()).await?;
     sink.save("iframe.deobfuscated.js", text.as_bytes())?;
+    let started = crate::profiling::start();
     let source = Source::try_new(&text).context("parsing the deobfuscated iframe")?;
+    crate::profiling::record(started, || "parse source".to_owned());
     Ok(Fetched {
         iframe,
         javascript,
@@ -332,9 +334,11 @@ pub(crate) fn merge(
 ) -> Result<(ExtractedProgram, Merged)> {
     // Recover merge and iframe state before modifying options. Both use the shared parse; state
     // recovery also reads bootstrap options.
+    let started = crate::profiling::start();
     let mapping = prepared.mapping()?;
     let state = prepared.state()?;
     let program = prepared.into_program();
+    crate::profiling::record(started, || "recover state".to_owned());
     if let Some(expected) = source::expected_build(&fetched.source)
         && expected != embedding_page.script.build
     {
@@ -408,5 +412,6 @@ pub(crate) fn merge(
         navigation,
         page_signals,
     };
+    crate::profiling::report("initial");
     Ok((built.program, merged))
 }

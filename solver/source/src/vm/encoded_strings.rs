@@ -37,9 +37,11 @@ const STEP_LIMIT: usize = 1_000_000;
 const POP: &str = "Array.prototype.pop";
 
 pub(super) fn fold(listing: &mut Listing) {
+    let started = std::time::Instant::now();
     let Some(program) = Program::new(listing) else {
         return;
     };
+    let new_time = started.elapsed();
     // Dataflow finds what functions store in cells, and reads cells to find the decoders other
     // functions call and the text they decoded, so repeat until the stored values stop changing.
     let mut entries = program.entries();
@@ -51,6 +53,7 @@ pub(super) fn fold(listing: &mut Listing) {
         *program.scopes.stored.borrow_mut() = stored;
         entries = program.entries();
     }
+    let flow_time = started.elapsed();
     // Each decoded effect's instruction, path, index and text.
     let mut decoded = Vec::new();
     let mut encoded = BTreeSet::new();
@@ -96,7 +99,17 @@ pub(super) fn fold(listing: &mut Listing) {
             }
         }
     }
+    let decoded_time = program.decoded_time.get();
+    let encoded_count = encoded.len();
     listing.encoded.extend(encoded);
+    if std::env::var_os("CFSOLVE_PROFILE").is_some() {
+        eprintln!(
+            "encoded strings: {} decoded effects, {encoded_count} encoded texts; new {new_time:?}, flow {:?}, scan {:?}, decode {decoded_time:?}",
+            decoded.len(),
+            flow_time - new_time,
+            started.elapsed() - flow_time,
+        );
+    }
     for (pc, way, at, text) in decoded {
         let instruction = listing
             .instructions
@@ -133,6 +146,8 @@ struct Program<'listing> {
     factories: RefCell<HashMap<u32, bool>>,
     /// What each factory's decoders return, by factory.
     decoded: RefCell<HashMap<u32, Decoded>>,
+    /// Total time spent evaluating decoders.
+    decoded_time: std::cell::Cell<std::time::Duration>,
 }
 
 impl<'listing> Program<'listing> {
@@ -219,6 +234,7 @@ impl<'listing> Program<'listing> {
             scopes: Scopes::new(listing),
             factories: RefCell::default(),
             decoded: RefCell::default(),
+            decoded_time: std::cell::Cell::new(std::time::Duration::ZERO),
         })
     }
 
@@ -228,7 +244,7 @@ impl<'listing> Program<'listing> {
     fn entries(&self) -> BTreeMap<u32, Facts<'listing>> {
         let functions = self.listing.functions.iter().map(|function| function.pc);
         let hidden = self.listing.hidden.iter().map(|hidden| hidden.target.pc);
-        let mut entries = self.forward(disassemble::exception_entries(self.listing));
+        let mut entries = self.forward(self.listing.exception_entries().iter().copied());
         entries.extend(self.forward(functions.chain(hidden)));
         entries
     }
@@ -293,6 +309,15 @@ impl<'listing> Program<'listing> {
             };
             let known = entries.get(&pc);
             for path in &instruction.paths {
+                // Only paths that write a cell contribute; their temporaries are tracked to
+                // evaluate the written value.
+                if !path
+                    .effects
+                    .iter()
+                    .any(|effect| matches!(effect, Effect::SetCell(..)))
+                {
+                    continue;
+                }
                 let mut temporaries = BTreeMap::new();
                 for effect in &path.effects {
                     let fact = |term| self.fact(term, known?, &temporaries, Some(function));
@@ -411,6 +436,7 @@ impl<'listing> Program<'listing> {
         if let Some(result) = (self.decoded.borrow().get(&pc)).and_then(|texts| texts.get(text)) {
             return result.clone();
         }
+        let started = std::time::Instant::now();
         let argument = Value::String(text.encode_utf16().collect());
         let result = match self
             .decoder(pc)
@@ -419,6 +445,8 @@ impl<'listing> Program<'listing> {
             Some(Value::String(units)) => String::from_utf16(&units).ok().map(Rc::from),
             _ => None,
         };
+        self.decoded_time
+            .set(self.decoded_time.get() + started.elapsed());
         let mut decoded = self.decoded.borrow_mut();
         decoded
             .entry(pc)

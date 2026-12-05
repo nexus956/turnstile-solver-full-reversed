@@ -46,10 +46,18 @@ impl Source {
 
     /// The VM the script defines, ready to decode one program.
     pub fn machine(&self) -> Result<Machine<'_>> {
-        match &self.0.borrow_dependent().0 {
+        let started = crate::profiling::start();
+        let machine = match &self.0.borrow_dependent().0 {
             Ok(definition) => Machine::try_new(definition),
             Err(error) => Err(anyhow!("{error:#}")),
-        }
+        };
+        crate::profiling::record(started, || {
+            let native = machine
+                .as_ref()
+                .is_ok_and(Machine::has_native_dispatch);
+            format!("machine() native={native}")
+        });
+        machine
     }
 
     /// Disassembles `program` from its entry using [`Machine::disassemble`]. Probe analysis

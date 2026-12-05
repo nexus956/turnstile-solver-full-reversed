@@ -19,6 +19,7 @@ use crate::stage2::registry::{AUDIT_PROBE, Kind, Operation};
 use crate::stage2::trace::Trace;
 use crate::stage2::vocabulary::{self, Vocabulary};
 use crate::vm::{Failure, Position};
+use crate::profiling;
 
 /// A recovered probe plan with supporting analysis evidence.
 pub struct Analysis {
@@ -120,13 +121,20 @@ struct ProbeArtifact<'analysis> {
 
 /// Analyzes a probe program using the VM recovered from its session script.
 pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
+    let started = profiling::start();
     // Include `cf-chl-peek` when resolving hashed comparisons. The worker-fetch probe reads
     // this header but does not store its name as a program string.
     let machine = source.machine()?;
     let listing = machine.disassemble_from(program, &[machine.entry()], &["cf-chl-peek"])?;
+    profiling::record(started, || "disassemble".to_owned());
+    let started = profiling::start();
     let index = Index::new(&listing);
+    profiling::record(started, || "index".to_owned());
+    let started = profiling::start();
     let (pool_pc, pool) = index.pool()?;
     let discovery = discovery::discover(&index, pool)?;
+    profiling::record(started, || "discovery".to_owned());
+    let started = profiling::start();
     let mut wrapper: BTreeSet<String> = discovery
         .probes
         .first()
@@ -154,8 +162,7 @@ pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
     }
     let mut probes = Vec::new();
     let mut evidence = Vec::new();
-    for (position, raw) in discovery.probes.into_iter().enumerate() {
-        let to_reference = |text: &String| vocabulary.to_reference(position, text).to_owned();
+    for (position, raw) in discovery.probes.into_iter().enumerate() {        let to_reference = |text: &String| vocabulary.to_reference(position, text).to_owned();
         let features: Vec<String> = raw.features.iter().map(to_reference).collect();
         let outputs: BTreeSet<String> = raw.outputs.iter().map(to_reference).collect();
         let reference = vocabulary.partner(position);
@@ -213,6 +220,8 @@ pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
             reference,
         });
     }
+    profiling::record(started, || "recognize".to_owned());
+    let started = profiling::start();
     let scan = payload::scan(&index, pool);
     let record_fields = envelope::recover(
         &index,
@@ -223,8 +232,12 @@ pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
         &scan.literals(),
     )?;
     let payload = scan.layout(&record_fields.counter)?;
+    profiling::record(started, || "envelope".to_owned());
+    let started = profiling::start();
     let controller_trace = Trace::recover(source)
         .and_then(|trace| controller_frame(&index, &evidence, trace.push.as_deref()?));
+    profiling::record(started, || "trace".to_owned());
+    profiling::report("stage2 analysis");
     Ok(Analysis {
         plan: ProbePlan {
             record_fields,

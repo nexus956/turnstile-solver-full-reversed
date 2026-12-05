@@ -50,6 +50,7 @@ impl Machine<'_> {
             walk.enqueue(entry)?;
         }
         let loaded = self.load(program);
+        let started = profiling::start();
         loop {
             while let Some(Position { pc, key }) = walk.queue.pop_front() {
                 match self.decode(&loaded, pc, key, &[]) {
@@ -61,6 +62,7 @@ impl Machine<'_> {
                 break;
             }
         }
+        profiling::record(started, || "walk".to_owned());
         let mut listing = walk.listing;
         // Discovery order must not affect the output.
         listing.functions[1..].sort_unstable();
@@ -68,9 +70,15 @@ impl Machine<'_> {
             (first.compare, &first.string).cmp(&(second.compare, &second.string))
         });
         listing.failures.sort_unstable_by_key(|failure| failure.pc);
+        let started = profiling::start();
         fuse_method_calls(&mut listing);
+        profiling::record(started, || "fuse".to_owned());
+        let started = profiling::start();
         packed_names::fold(&mut listing);
+        profiling::record(started, || "packed names".to_owned());
+        let started = profiling::start();
         encoded_strings::fold(&mut listing);
+        profiling::record(started, || "encoded strings".to_owned());
         profiling::report("VM");
         Ok(listing)
     }
@@ -419,7 +427,7 @@ fn fuse_method_calls(listing: &mut Listing) {
     let hidden = listing.hidden.iter().map(|hidden| hidden.target.pc);
     let incoming = incoming_loads(listing, functions.chain(hidden));
     // Exception continuations also start with no known loads, without erasing the normal path's.
-    let exceptional = incoming_loads(listing, exception_entries(listing));
+    let exceptional = incoming_loads(listing, listing.exception_entries().iter().copied());
     for (pc, instruction) in &mut listing.instructions {
         let Some(entry) = incoming.get(pc).or_else(|| exceptional.get(pc)) else {
             continue;

@@ -138,9 +138,11 @@ impl Channel<'_> {
                 .collect(),
         };
         sink.json(&format!("{name}.json"), &saved)?;
+        let started = crate::profiling::start();
         let (body, network) = http::read_encoded(response)
             .await
             .context("reading challenge POST response")?;
+        crate::profiling::record(started, || format!("read body {stage:?}"));
         sink.json(&format!("{name}-network.json"), &network)?;
         let fetch = timer.phased(url.as_str(), waiting_ms, network.encoded_bytes);
         sink.save(&format!("{name}.bin"), &body)?;

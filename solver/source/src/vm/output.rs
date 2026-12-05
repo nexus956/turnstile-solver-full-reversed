@@ -236,6 +236,17 @@ pub struct Listing {
     /// String constants the program passes to its own decoders, whose calls the listing shows
     /// as loads of the decoded text.
     pub encoded: BTreeSet<String>,
+    /// Exception continuations, computed once on first use.
+    pub(crate) exception_entries: std::cell::OnceCell<BTreeSet<u32>>,
+}
+
+impl Listing {
+    /// The instructions exception handlers continue into, computed once. Folds mutate terms but
+    /// never the catch frames they are found from.
+    pub(crate) fn exception_entries(&self) -> &BTreeSet<u32> {
+        self.exception_entries
+            .get_or_init(|| crate::vm::disassemble::exception_entries(self))
+    }
 }
 
 impl Term {
