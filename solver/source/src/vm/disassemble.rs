@@ -42,6 +42,7 @@ impl Machine<'_> {
         strings: &[&str],
     ) -> Result<Listing> {
         let mut walk = Walk::default();
+        let total = std::time::Instant::now();
         walk.listing.functions.push(self.entry());
         // API names are tried as given, whatever their characters.
         walk.candidates
@@ -49,18 +50,29 @@ impl Machine<'_> {
         for &entry in entries {
             walk.enqueue(entry)?;
         }
+        let load_started = profiling::start();
         let loaded = self.load(program);
+        profiling::record(load_started, || "load".to_owned());
+        let walk_started = profiling::start();
+        let mut decode_calls = 0usize;
         loop {
             while let Some(Position { pc, key }) = walk.queue.pop_front() {
+                decode_calls += 1;
                 match self.decode(&loaded, pc, key, &[]) {
                     Ok(instruction) => walk.add(self, &loaded, instruction)?,
                     Err(failure) => walk.listing.failures.push(failure),
                 }
             }
-            if !(walk.retry(self, &loaded)? || walk.drop_shortcuts()) {
+            let retry_started = profiling::start();
+            let revealed = walk.retry(self, &loaded)?;
+            profiling::record(retry_started, || "retry pass".to_owned());
+            if !(revealed || walk.drop_shortcuts()) {
                 break;
             }
         }
+        profiling::record(walk_started, || {
+            format!("decode walk ({decode_calls} decodes)")
+        });
         let mut listing = walk.listing;
         // Discovery order must not affect the output.
         listing.functions[1..].sort_unstable();
@@ -68,9 +80,18 @@ impl Machine<'_> {
             (first.compare, &first.string).cmp(&(second.compare, &second.string))
         });
         listing.failures.sort_unstable_by_key(|failure| failure.pc);
+        let fold_started = profiling::start();
         fuse_method_calls(&mut listing);
+        profiling::record(fold_started, || "fold: fuse".to_owned());
+        let fold_started = profiling::start();
         packed_names::fold(&mut listing);
+        profiling::record(fold_started, || "fold: packed".to_owned());
+        let fold_started = profiling::start();
         encoded_strings::fold(&mut listing);
+        profiling::record(fold_started, || "fold: encoded".to_owned());
+        if std::env::var_os("CFSOLVE_TIMING").is_some() {
+            eprintln!("[timing] disassemble_from total: {:?}", total.elapsed());
+        }
         profiling::report("VM");
         Ok(listing)
     }

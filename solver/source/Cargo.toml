@@ -103,6 +103,11 @@ debug = "line-tables-only"
 debug = false
 
 
+# Fat LTO lets LLVM inline the interpreter's hot loops into callers across
+# crates (oxc parsing, regex, serde) at the cost of a longer link.
+[profile.release]
+lto = "fat"
+
 # The interpreter and deobfuscator are split across many modules; one codegen unit lets LLVM
 # inline across them. Dependencies keep their default settings and cached artifacts.
 [profile.release.package.cfsolve]

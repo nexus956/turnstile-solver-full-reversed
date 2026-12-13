@@ -120,13 +120,25 @@ struct ProbeArtifact<'analysis> {
 
 /// Analyzes a probe program using the VM recovered from its session script.
 pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
+    let timing = std::env::var_os("CFSOLVE_TIMING").is_some();
+    let mut mark = std::time::Instant::now();
+    let mut split = |timing: bool, label: &str, mark: &mut std::time::Instant| {
+        if timing {
+            eprintln!("[timing] {label}: {:?}", mark.elapsed());
+            *mark = std::time::Instant::now();
+        }
+    };
     // Include `cf-chl-peek` when resolving hashed comparisons. The worker-fetch probe reads
     // this header but does not store its name as a program string.
     let machine = source.machine()?;
+    split(timing, "machine", &mut mark);
     let listing = machine.disassemble_from(program, &[machine.entry()], &["cf-chl-peek"])?;
+    split(timing, "disassemble", &mut mark);
     let index = Index::new(&listing);
+    split(timing, "index", &mut mark);
     let (pool_pc, pool) = index.pool()?;
     let discovery = discovery::discover(&index, pool)?;
+    split(timing, "discover", &mut mark);
     let mut wrapper: BTreeSet<String> = discovery
         .probes
         .first()
@@ -145,6 +157,7 @@ pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
         .map(|probe| probe.features.as_slice())
         .collect();
     let mut vocabulary = Vocabulary::infer(&session_features);
+    split(timing, "vocabulary", &mut mark);
     for (position, raw) in discovery.probes.iter().enumerate() {
         if vocabulary.partner(position) == Some(AUDIT_PROBE)
             && let Some(names) = audit::names(&index, &raw.writes.fields)
@@ -155,6 +168,7 @@ pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
     let mut probes = Vec::new();
     let mut evidence = Vec::new();
     for (position, raw) in discovery.probes.into_iter().enumerate() {
+        let recognize_start = std::time::Instant::now();
         let to_reference = |text: &String| vocabulary.to_reference(position, text).to_owned();
         let features: Vec<String> = raw.features.iter().map(to_reference).collect();
         let outputs: BTreeSet<String> = raw.outputs.iter().map(to_reference).collect();
@@ -174,6 +188,12 @@ pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
             strings: Strings::new(&features, &outputs),
         })
         .or(reference.map(|reference| Operation::Replay { reference }));
+        if timing && recognize_start.elapsed() > std::time::Duration::from_millis(10) {
+            eprintln!(
+                "[timing] recognize probe {position}: {:?}",
+                recognize_start.elapsed()
+            );
+        }
         let mut replay_literals = JsObject::new();
         // The last history result write is its exception branch. The eval callback reports the
         // same failure marker. Both are program literals.
@@ -213,7 +233,9 @@ pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
             reference,
         });
     }
+    split(timing, "recognize loop", &mut mark);
     let scan = payload::scan(&index, pool);
+    split(timing, "payload scan", &mut mark);
     let record_fields = envelope::recover(
         &index,
         &probes,
@@ -222,9 +244,11 @@ pub fn analyze(source: &Source, program: &[u8]) -> Result<Analysis> {
         &discovery.finish,
         &scan.literals(),
     )?;
+    split(timing, "envelope", &mut mark);
     let payload = scan.layout(&record_fields.counter)?;
     let controller_trace = Trace::recover(source)
         .and_then(|trace| controller_frame(&index, &evidence, trace.push.as_deref()?));
+    split(timing, "controller trace", &mut mark);
     Ok(Analysis {
         plan: ProbePlan {
             record_fields,
