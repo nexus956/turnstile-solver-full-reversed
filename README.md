@@ -52,6 +52,41 @@ challenge build — each maps to a distinct message).
 Every call solves fresh at request time — nothing is pre-solved, nothing
 stockpiled. The response token was minted for your call.
 
+## Solving challenge pages (cf_clearance)
+
+`api.py` mints widget tokens. For hosts Cloudflare walls behind its
+interstitial page, run the binary directly — same `--solve`, no `--sitekey`:
+
+```bash
+cd solver
+./challenge --page https://example.com/ new-dir --solve --fingerprint profiles/safari-26-ios.json
+# cf_clearance=<value>
+```
+
+The solver picks the shape by itself: `--sitekey` solves that widget and
+prints the `1...` token; without it, a challenge page gets cleared and the
+clearance prints as `cf_clearance=<value>`. The two shapes are distinct —
+a challenge page in place of a named widget fails the session, and so does
+the reverse.
+
+A clearance is bound to the IP that solved it and to the profile's user
+agent — replay the cookie with the same UA, or Cloudflare drops it. With
+`--proxy` the clearance binds to the proxy's IP, not yours. The output
+directory must be new or empty; the session's artifacts, including the
+clearance form the solve submits, land in it.
+
+Full command surface of the binary:
+
+```
+challenge --page <page-url> <output-directory> --fingerprint <fingerprint.json>
+challenge --page <page-url> <output-directory> --solve --fingerprint <fingerprint.json>
+          [--sitekey <key>] [--action <action>] [--cdata <cdata>]
+          [--blank-page] [--proxy <url>] [--trust-ca <cert.pem>]
+```
+
+Without `--solve`, the same command records the raw challenge payloads to
+the output directory — the capture side of the re-recording loop below.
+
 ## Numbers
 
 Measured, single machine (12 cores / 7GB), one IP:
